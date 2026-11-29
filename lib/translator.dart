@@ -3,33 +3,44 @@ import 'dart:convert';
 import 'package:google_mlkit_translation/google_mlkit_translation.dart';
 import 'package:http/http.dart' as http;
 
-/// Traduit de l'anglais vers le français.
+/// Traduit de l'anglais ou du japonais vers le français.
 /// - Avec une clé DeepL (gratuite) : meilleure qualité, besoin d'internet.
 /// - Sinon : traduction Google intégrée au téléphone, hors ligne.
 class Translator {
   String deeplKey = '';
-  OnDeviceTranslator? _onDevice;
-  Future<void>? _modelReady;
+
+  /// Langue des scans : 'en' (anglais) ou 'ja' (japonais).
+  String source = 'en';
+
+  final Map<String, OnDeviceTranslator> _onDevice = {};
+  final Map<String, Future<void>> _modelReady = {};
   final Map<String, String> _cache = {};
+
+  TranslateLanguage get _srcLang =>
+      source == 'ja' ? TranslateLanguage.japanese : TranslateLanguage.english;
 
   Future<bool> isOfflineModelReady() async {
     final mgr = OnDeviceTranslatorModelManager();
     return await mgr.isModelDownloaded(TranslateLanguage.french.bcpCode) &&
-        await mgr.isModelDownloaded(TranslateLanguage.english.bcpCode);
+        await mgr.isModelDownloaded(_srcLang.bcpCode);
   }
 
-  /// Télécharge le modèle hors ligne (environ 30 Mo, une seule fois).
-  Future<void> prepareOffline() => _modelReady ??= _prepare();
+  /// Télécharge le modèle hors ligne de la langue choisie (une seule fois).
+  Future<void> prepareOffline() {
+    final src = source;
+    return _modelReady[src] ??= _prepare(src);
+  }
 
-  Future<void> _prepare() async {
+  Future<void> _prepare(String src) async {
+    final srcLang = src == 'ja' ? TranslateLanguage.japanese : TranslateLanguage.english;
     final mgr = OnDeviceTranslatorModelManager();
-    for (final lang in [TranslateLanguage.english, TranslateLanguage.french]) {
+    for (final lang in [srcLang, TranslateLanguage.french]) {
       if (!await mgr.isModelDownloaded(lang.bcpCode)) {
         await mgr.downloadModel(lang.bcpCode, isWifiRequired: false);
       }
     }
-    _onDevice = OnDeviceTranslator(
-      sourceLanguage: TranslateLanguage.english,
+    _onDevice[src] = OnDeviceTranslator(
+      sourceLanguage: srcLang,
       targetLanguage: TranslateLanguage.french,
     );
   }
@@ -38,7 +49,7 @@ class Translator {
     final out = List<String?>.filled(texts.length, null);
     final todo = <int>[];
     for (var i = 0; i < texts.length; i++) {
-      final hit = _cache[texts[i]];
+      final hit = _cache['$source|${texts[i]}'];
       if (hit != null) {
         out[i] = hit;
       } else {
@@ -62,7 +73,7 @@ class Translator {
       await prepareOffline();
       for (final i in todo) {
         try {
-          out[i] = await _onDevice!.translateText(texts[i]);
+          out[i] = await _onDevice[source]!.translateText(texts[i]);
         } catch (_) {
           out[i] = texts[i];
         }
@@ -70,7 +81,7 @@ class Translator {
     }
 
     for (var i = 0; i < texts.length; i++) {
-      _cache[texts[i]] = out[i]!;
+      _cache['$source|${texts[i]}'] = out[i]!;
     }
     return out.cast<String>();
   }
@@ -86,7 +97,7 @@ class Translator {
           },
           body: jsonEncode({
             'text': texts,
-            'source_lang': 'EN',
+            'source_lang': source == 'ja' ? 'JA' : 'EN',
             'target_lang': 'FR',
           }),
         )

@@ -26,10 +26,16 @@ class PageScan {
 /// Les images très hautes (webtoons) sont découpées en morceaux, sinon le texte
 /// devient trop petit pour être lu.
 class MangaOcr {
-  final TextRecognizer _rec = TextRecognizer(script: TextRecognitionScript.latin);
+  final TextRecognizer _latin = TextRecognizer(script: TextRecognitionScript.latin);
+  TextRecognizer? _japanese;
+
+  TextRecognizer _recFor(String lang) => lang == 'ja'
+      ? (_japanese ??= TextRecognizer(script: TextRecognitionScript.japanese))
+      : _latin;
   int _n = 0;
 
-  Future<PageScan> scan(Uint8List bytes) async {
+  Future<PageScan> scan(Uint8List bytes, {String lang = 'en'}) async {
+    final rec = _recFor(lang);
     final codec = await ui.instantiateImageCodec(bytes);
     final frame = await codec.getNextFrame();
     codec.dispose();
@@ -52,7 +58,7 @@ class MangaOcr {
         final f = File('${dir.path}/scanfr_${_n++}.png');
         await f.writeAsBytes(png, flush: true);
         try {
-          final res = await _rec.processImage(InputImage.fromFilePath(f.path));
+          final res = await rec.processImage(InputImage.fromFilePath(f.path));
           // Dans la zone qui se chevauche, on ne garde chaque bulle qu'une fois.
           final keepFrom = first ? double.negativeInfinity : top + overlap / 2;
           final keepTo = last ? double.infinity : bottom - overlap / 2;
@@ -60,7 +66,8 @@ class MangaOcr {
             final r = b.boundingBox;
             final cy = top + r.center.dy;
             if (cy < keepFrom || cy >= keepTo) continue;
-            final text = cleanText(b.lines.map((l) => l.text).toList());
+            final lines = b.lines.map((l) => l.text).toList();
+            final text = lang == 'ja' ? cleanJapanese(lines) : cleanText(lines);
             if (text == null) continue;
             final lineH = b.lines.isEmpty ? r.height : r.height / b.lines.length;
             final double pad = (lineH * 0.35).clamp(3.0, 30.0).toDouble();
@@ -68,7 +75,15 @@ class MangaOcr {
             final double x1 = (r.right + pad).clamp(0.0, w.toDouble()).toDouble();
             final double y0 = (top + r.top - pad).clamp(0.0, h.toDouble()).toDouble();
             final double y1 = (top + r.bottom + pad).clamp(0.0, h.toDouble()).toDouble();
-            bubbles.add(Bubble(x0, y0, x1 - x0, y1 - y0, text));
+            var bx = x0, bw = x1 - x0;
+            final bh = y1 - y0;
+            if (lang == 'ja' && bh > bw * 1.4) {
+              // Bulle verticale : on l'élargit pour que le français tienne.
+              final nw = (bh * 0.65).clamp(bw, w.toDouble());
+              bx = (bx - (nw - bw) / 2).clamp(0.0, w - nw).toDouble();
+              bw = nw.toDouble();
+            }
+            bubbles.add(Bubble(bx, y0, bw, bh, text));
           }
         } finally {
           if (await f.exists()) await f.delete();
@@ -97,6 +112,17 @@ class MangaOcr {
     final data = await out.toByteData(format: ui.ImageByteFormat.png);
     out.dispose();
     return data!.buffer.asUint8List();
+  }
+
+  static final _jp = RegExp(r'[\u3040-\u30ff\u4e00-\u9fff\uff66-\uff9f]');
+
+  /// Japonais : pas d'espaces entre les lignes, et on ne garde que les blocs
+  /// qui contiennent vraiment du japonais.
+  static String? cleanJapanese(List<String> lines) {
+    final s = lines.map((l) => l.trim()).where((l) => l.isNotEmpty).join('');
+    if (_jp.allMatches(s).length < 1) return null;
+    if (_watermark.hasMatch(s)) return null;
+    return s;
   }
 
   static final _watermark = RegExp(r'(www\.|https?://|\.com\b|\.net\b|\.org\b|discord\.gg)',

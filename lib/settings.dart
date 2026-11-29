@@ -17,6 +17,7 @@ class Settings {
   static const _kFavs = 'favs';
   static const _kDeepl = 'deepl_key';
   static const _kLast = 'last_url';
+  static const _kLang = 'source_lang';
 
   static Future<List<Favorite>> favorites() async {
     final p = await SharedPreferences.getInstance();
@@ -54,5 +55,15 @@ class Settings {
   static Future<void> setLastUrl(String url) async {
     final p = await SharedPreferences.getInstance();
     await p.setString(_kLast, url);
+  }
+
+  static Future<String> sourceLang() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString(_kLang) ?? 'en';
+  }
+
+  static Future<void> setSourceLang(String lang) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kLang, lang);
   }
 }

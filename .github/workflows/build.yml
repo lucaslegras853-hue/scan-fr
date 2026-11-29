@@ -30,6 +30,12 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.INTERNET' $M || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' $M
           sed -i 's#android:label="scan_fr"#android:label="Scan FR"#' $M
+          # Module de lecture du japonais
+          if [ -f android/app/build.gradle.kts ]; then
+            printf '\ndependencies {\n    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")\n}\n' >> android/app/build.gradle.kts
+          else
+            printf "\ndependencies {\n    implementation 'com.google.mlkit:text-recognition-japanese:16.0.1'\n}\n" >> android/app/build.gradle
+          fi
 
       - name: Modules
         run: |

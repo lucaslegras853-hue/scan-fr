@@ -45,20 +45,21 @@ class Pipeline {
 
   /// Appelé par la page quand elle trouve une planche.
   Future<Map<String, dynamic>> fromUrl(String url, String referer, String ua) {
-    final hit = _cache[url];
+    final hit = _cache['${translator.source}|$url'];
     if (hit != null) return Future.value(hit);
-    return _inflight[url] ??= _track(() async {
+    final key = '${translator.source}|$url';
+    return _inflight[key] ??= _track(() async {
       final bytes = await _download(url, referer, ua);
       // Le site refuse qu'on télécharge l'image en dehors de la page :
       // on demande à la page de nous l'envoyer elle-même.
       if (bytes == null) return {'needBytes': true};
       return _slot(() => _analyze(url, bytes));
-    }).whenComplete(() => _inflight.remove(url));
+    }).whenComplete(() => _inflight.remove(key));
   }
 
   /// Image envoyée directement par la page (en base64).
   Future<Map<String, dynamic>> fromBytes(String url, String b64) {
-    final hit = _cache[url];
+    final hit = _cache['${translator.source}|$url'];
     if (hit != null) return Future.value(hit);
     return _track(() => _slot(() => _analyze(url, base64Decode(b64))));
   }
@@ -107,7 +108,7 @@ class Pipeline {
   }
 
   Future<Map<String, dynamic>> _analyze(String url, Uint8List bytes) async {
-    final page = await _ocr.scan(bytes);
+    final page = await _ocr.scan(bytes, lang: translator.source);
     if (page.bubbles.isNotEmpty) {
       final fr = await translator.translateAll(page.bubbles.map((b) => b.en).toList());
       for (var i = 0; i < fr.length; i++) {
@@ -119,7 +120,7 @@ class Pipeline {
       'h': page.height,
       'bubbles': page.bubbles.map((b) => b.toJson()).toList(),
     };
-    _cache[url] = result;
+    _cache['${translator.source}|$url'] = result;
     try {
       onResult?.call(url, result);
     } catch (_) {}

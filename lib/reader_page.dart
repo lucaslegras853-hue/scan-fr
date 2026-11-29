@@ -29,6 +29,7 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _translate = true;
   double _progress = 0;
   bool _isFav = false;
+  String _lang = 'en';
 
   @override
   void initState() {
@@ -56,6 +57,9 @@ class _ReaderPageState extends State<ReaderPage> {
   Future<void> _prepareTranslator() async {
     final tr = widget.pipeline.translator;
     tr.deeplKey = await Settings.deeplKey();
+    final lang = await Settings.sourceLang();
+    if (lang != tr.source) tr.source = lang;
+    if (mounted && lang != _lang) setState(() => _lang = lang);
     if (tr.deeplKey.isNotEmpty) return;
     if (await tr.isOfflineModelReady()) {
       tr.prepareOffline();
@@ -93,6 +97,16 @@ class _ReaderPageState extends State<ReaderPage> {
     }
     await Settings.saveFavorites(favs);
     _refreshFav();
+  }
+
+  Future<void> _switchLang() async {
+    final next = _lang == 'en' ? 'ja' : 'en';
+    setState(() => _lang = next);
+    widget.pipeline.translator.source = next;
+    await Settings.setSourceLang(next);
+    _toast(next == 'ja' ? 'Scans en japonais' : 'Scans en anglais');
+    _c?.reload(); // on relance la page pour tout retraduire dans la bonne langue
+    _prepareTranslator();
   }
 
   Future<void> _setTranslate(bool on) async {
@@ -217,6 +231,12 @@ class _ReaderPageState extends State<ReaderPage> {
                         Text('$n', style: const TextStyle(fontSize: 13)),
                       ]),
                     ),
+            ),
+            TextButton(
+              onPressed: _switchLang,
+              style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+              child: Text(_lang == 'ja' ? 'JP' : 'EN',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
             ),
             IconButton(
               tooltip: _translate ? 'Couper la traduction' : 'Activer la traduction',
