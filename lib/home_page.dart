@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'pipeline.dart';
 import 'reader_page.dart';
 import 'settings.dart';
+import 'translator.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -53,20 +54,22 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _editDeepl() async {
     final ctrl = TextEditingController(text: await Settings.deeplKey());
+    final names = TextEditingController(text: await Settings.keepNames());
     if (!mounted) return;
     final res = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Traduction DeepL (optionnel)'),
-        content: Column(
+        title: const Text('Réglages de traduction'),
+        content: SingleChildScrollView(child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Sans clé, l\'appli traduit hors ligne avec le traducteur de Google '
-              '(correct, mais moyen sur l\'argot).\n\n'
+              'Sans clé, l\'appli traduit hors ligne avec le traducteur de Google : '
+              'chaque bulle est traduite seule, c\'est souvent approximatif.\n\n'
               'Avec une clé DeepL gratuite (deepl.com → API → compte gratuit), '
-              'les traductions sont bien meilleures. Il faut internet.',
+              'toute la page est traduite d\'un coup avec le contexte : '
+              'les phrases sont bien plus justes et cohérentes. Il faut internet.',
             ),
             const SizedBox(height: 12),
             TextField(
@@ -76,8 +79,23 @@ class _HomePageState extends State<HomePage> {
                 hintText: 'xxxxxxxx-xxxx-...:fx',
               ),
             ),
+            const SizedBox(height: 20),
+            const Text(
+              'Noms à ne pas traduire (personnages, lieux, attaques...), '
+              'séparés par des virgules. Pour le japonais : リタ=Rita.',
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: names,
+              minLines: 1,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Noms à garder',
+                hintText: 'Rita, Doug, Black Garden',
+              ),
+            ),
           ],
-        ),
+        )),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
           FilledButton(
@@ -90,6 +108,8 @@ class _HomePageState extends State<HomePage> {
     if (res != null) {
       await Settings.setDeeplKey(res);
       _pipeline.translator.deeplKey = res.trim();
+      await Settings.setKeepNames(names.text);
+      _pipeline.translator.keepNames = Translator.parseNames(names.text);
     }
   }
 

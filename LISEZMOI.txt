@@ -23,6 +23,11 @@ TRADUCTION
   Il se télécharge tout seul la première fois (~30 Mo).
 - Meilleure qualité : crée une clé API DeepL gratuite sur deepl.com
   et colle-la dans l'accueil, bouton réglages en haut à droite.
+  Avec DeepL, toute la page est traduite d'un coup, avec le contexte
+  de la page d'avant : phrases plus justes et cohérentes.
+- Noms à garder : dans les réglages, liste les noms des personnages
+  (ex. "Rita, Doug") pour qu'ils ne soient jamais traduits.
+- Sur chaque planche, l'étiquette indique "DeepL" ou "hors ligne".
 
 ANTI-PUB
 - Pop-ups et nouveaux onglets bloqués.

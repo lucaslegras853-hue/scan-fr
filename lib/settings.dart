@@ -18,6 +18,17 @@ class Settings {
   static const _kDeepl = 'deepl_key';
   static const _kLast = 'last_url';
   static const _kLang = 'source_lang';
+  static const _kNames = 'keep_names';
+
+  static Future<String> keepNames() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString(_kNames) ?? '';
+  }
+
+  static Future<void> setKeepNames(String names) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kNames, names.trim());
+  }
 
   static Future<List<Favorite>> favorites() async {
     final p = await SharedPreferences.getInstance();

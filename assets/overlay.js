@@ -137,7 +137,8 @@
     img.dataset.sftState = 'done';
     if (!res.bubbles || !res.bubbles.length) return badge(img, 'Aucun texte trouvé', 'ok');
     render(img, res);
-    badge(img, '✓ ' + res.bubbles.length + ' bulle' + (res.bubbles.length > 1 ? 's' : '') + (how ? ' (' + how + ')' : ''), 'ok');
+    var tag = res.engine === 'hors ligne' ? 'hors ligne, qualité moyenne' : (res.engine || how);
+    badge(img, '✓ ' + res.bubbles.length + ' bulle' + (res.bubbles.length > 1 ? 's' : '') + (tag ? ' (' + tag + ')' : ''), 'ok');
   }
 
   function process(img, u) {

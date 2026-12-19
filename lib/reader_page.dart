@@ -7,6 +7,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'adblock.dart';
 import 'pipeline.dart';
+import 'translator.dart';
 import 'settings.dart';
 
 class ReaderPage extends StatefulWidget {
@@ -57,6 +58,7 @@ class _ReaderPageState extends State<ReaderPage> {
   Future<void> _prepareTranslator() async {
     final tr = widget.pipeline.translator;
     tr.deeplKey = await Settings.deeplKey();
+    tr.keepNames = Translator.parseNames(await Settings.keepNames());
     final lang = await Settings.sourceLang();
     if (lang != tr.source) tr.source = lang;
     if (mounted && lang != _lang) setState(() => _lang = lang);

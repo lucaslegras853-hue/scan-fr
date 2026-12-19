@@ -90,7 +90,10 @@ class MangaOcr {
         }
         if (last) break;
       }
-      return PageScan(w, h, bubbles);
+      final merged = lang == 'ja' ? bubbles : mergeFragments(bubbles);
+      // Planche de manga : lecture de droite à gauche. Webtoon (image très
+      // haute) : de gauche à droite.
+      return PageScan(w, h, readingOrder(merged, rtl: h < w * 2.5));
     } finally {
       img.dispose();
     }
@@ -112,6 +115,84 @@ class MangaOcr {
     final data = await out.toByteData(format: ui.ImageByteFormat.png);
     out.dispose();
     return data!.buffer.asUint8List();
+  }
+
+  /// La lecture du texte coupe parfois une bulle en plusieurs morceaux :
+  /// traduits séparément, ils donnent des phrases sans queue ni tête.
+  /// On recolle les morceaux qui se touchent et sont alignés l'un sous l'autre.
+  static List<Bubble> mergeFragments(List<Bubble> list) {
+    final bs = List<Bubble>.from(list);
+    var changed = true;
+    while (changed) {
+      changed = false;
+      for (var i = 0; i < bs.length && !changed; i++) {
+        for (var j = i + 1; j < bs.length; j++) {
+          final p = bs[i], q = bs[j];
+          if (!_sameBubble(p, q)) continue;
+          final a = p.y <= q.y ? p : q;
+          final b = identical(a, p) ? q : p;
+          final x0 = a.x < b.x ? a.x : b.x;
+          final y0 = a.y < b.y ? a.y : b.y;
+          final x1 = (a.x + a.w) > (b.x + b.w) ? a.x + a.w : b.x + b.w;
+          final y1 = (a.y + a.h) > (b.y + b.h) ? a.y + a.h : b.y + b.h;
+          bs[i] = Bubble(x0, y0, x1 - x0, y1 - y0, _joinText(a.en, b.en));
+          bs.removeAt(j);
+          changed = true;
+          break;
+        }
+      }
+    }
+    return bs;
+  }
+
+  static bool _sameBubble(Bubble a, Bubble b) {
+    final left = a.x > b.x ? a.x : b.x;
+    final right = (a.x + a.w) < (b.x + b.w) ? a.x + a.w : b.x + b.w;
+    final narrow = a.w < b.w ? a.w : b.w;
+    if (right - left < narrow * 0.5) return false; // pas l'un sous l'autre
+    final top = a.y > b.y ? a.y : b.y;
+    final bottom = (a.y + a.h) < (b.y + b.h) ? a.y + a.h : b.y + b.h;
+    return top - bottom <= 0; // les zones (avec leur marge) se touchent
+  }
+
+  static final _endsSentence = RegExp(r'[.!?…:"»)\]]$');
+
+  static String _joinText(String a, String b) {
+    if (a.endsWith('-')) return a.substring(0, a.length - 1) + b;
+    if (!_endsSentence.hasMatch(a) &&
+        b.length > 1 &&
+        RegExp(r'^[A-Z][a-z]').hasMatch(b) &&
+        !b.startsWith('I ') &&
+        !b.startsWith("I'")) {
+      // Milieu de phrase : la majuscule ajoutée au nettoyage n'a pas lieu d'être.
+      b = b[0].toLowerCase() + b.substring(1);
+    }
+    return '$a $b';
+  }
+
+  /// Range les bulles dans l'ordre où on les lit, pour que la traduction
+  /// suive la conversation.
+  static List<Bubble> readingOrder(List<Bubble> list, {required bool rtl}) {
+    final sorted = List<Bubble>.from(list)..sort((a, b) => a.y.compareTo(b.y));
+    final rows = <List<Bubble>>[];
+    for (final b in sorted) {
+      if (rows.isNotEmpty) {
+        final first = rows.last.first;
+        final overlap = ((first.y + first.h) < (b.y + b.h) ? first.y + first.h : b.y + b.h) - b.y;
+        final small = first.h < b.h ? first.h : b.h;
+        if (overlap >= small * 0.3) {
+          rows.last.add(b);
+          continue;
+        }
+      }
+      rows.add([b]);
+    }
+    final out = <Bubble>[];
+    for (final r in rows) {
+      r.sort((a, b) => rtl ? b.x.compareTo(a.x) : a.x.compareTo(b.x));
+      out.addAll(r);
+    }
+    return out;
   }
 
   static final _jp = RegExp(r'[\u3040-\u30ff\u4e00-\u9fff\uff66-\uff9f]');

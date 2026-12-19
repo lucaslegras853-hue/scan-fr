@@ -109,15 +109,18 @@ class Pipeline {
 
   Future<Map<String, dynamic>> _analyze(String url, Uint8List bytes) async {
     final page = await _ocr.scan(bytes, lang: translator.source);
+    var engine = '';
     if (page.bubbles.isNotEmpty) {
-      final fr = await translator.translateAll(page.bubbles.map((b) => b.en).toList());
-      for (var i = 0; i < fr.length; i++) {
-        page.bubbles[i].fr = fr[i];
+      final tr = await translator.translatePage(page.bubbles.map((b) => b.en).toList());
+      engine = tr.engine;
+      for (var i = 0; i < tr.texts.length; i++) {
+        page.bubbles[i].fr = tr.texts[i];
       }
     }
     final result = {
       'w': page.width,
       'h': page.height,
+      'engine': engine,
       'bubbles': page.bubbles.map((b) => b.toJson()).toList(),
     };
     _cache['${translator.source}|$url'] = result;
