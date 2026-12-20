@@ -36,6 +36,7 @@ class _ReaderPageState extends State<ReaderPage> {
   void initState() {
     super.initState();
     _url = widget.url;
+    widget.pipeline.translator.setSeries(_url);
     _allowedBase = baseDomain(Uri.parse(_url).host);
     rootBundle.loadString('assets/overlay.js').then((js) {
       if (mounted) setState(() => _js = js);
@@ -99,6 +100,64 @@ class _ReaderPageState extends State<ReaderPage> {
     }
     await Settings.saveFavorites(favs);
     _refreshFav();
+  }
+
+  /// Ce que l'appli a retenu pour la série en cours : noms appris, et
+  /// possibilité de tout oublier (si l'appli s'est trompée de série par ex.).
+  Future<void> _showMemory() async {
+    final tr = widget.pipeline.translator;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Mémoire de la série'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(tr.series.isEmpty ? 'Série inconnue' : tr.series,
+                    style: const TextStyle(fontSize: 12)),
+                const SizedBox(height: 12),
+                const Text(
+                  'L\'appli garde la fin de ta lecture comme contexte pour le '
+                  'chapitre suivant, et retient toute seule les noms qui reviennent '
+                  '(avec DeepL). Touche un nom pour le retirer.',
+                ),
+                const SizedBox(height: 12),
+                if (tr.autoNames.isEmpty)
+                  const Text('Aucun nom appris pour l\'instant.')
+                else
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: tr.autoNames
+                        .map((n) => InputChip(
+                              label: Text(n),
+                              onDeleted: () async {
+                                await tr.removeAutoName(n);
+                                setD(() {});
+                              },
+                            ))
+                        .toList(),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await tr.forgetSeries();
+                if (ctx.mounted) Navigator.pop(ctx);
+                _toast('Mémoire de la série effacée');
+              },
+              child: const Text('Tout oublier'),
+            ),
+            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _switchLang() async {
@@ -248,6 +307,11 @@ class _ReaderPageState extends State<ReaderPage> {
               onPressed: () => _setTranslate(!_translate),
             ),
             IconButton(
+              tooltip: 'Mémoire de la série',
+              icon: const Icon(Icons.psychology_outlined),
+              onPressed: _showMemory,
+            ),
+            IconButton(
               tooltip: 'Favori',
               icon: Icon(_isFav ? Icons.star_rounded : Icons.star_border_rounded),
               onPressed: _toggleFav,
@@ -314,6 +378,7 @@ class _ReaderPageState extends State<ReaderPage> {
                 onUpdateVisitedHistory: (c, url, _) {
                   if (url == null) return;
                   setState(() => _url = url.toString());
+                  widget.pipeline.translator.setSeries(_url);
                   _refreshFav();
                 },
                 onLoadStop: (c, url) async {

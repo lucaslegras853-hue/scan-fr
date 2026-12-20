@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:google_mlkit_translation/google_mlkit_translation.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Résultat de la traduction d'une page.
 class PageTranslation {
@@ -32,8 +33,147 @@ class Translator {
   final Map<String, Future<void>> _modelReady = {};
   final Map<String, String> _cache = {};
 
-  /// Dernières bulles lues (pages précédentes), envoyées comme contexte.
-  final List<String> _recent = [];
+  // ---------- Mémoire de la série (gardée sur le téléphone) ----------
+  // Pour chaque série : les dernières bulles lues (envoyées comme contexte,
+  // même au chapitre suivant) et les noms appris tout seuls.
+
+  String _series = '';
+  String get series => _series;
+  Future<void> _loading = Future.value();
+
+  /// Dernières bulles lues dans cette série.
+  List<String> _recent = [];
+
+  /// Noms repérés : combien de pages différentes les contiennent.
+  Map<String, int> _seen = {};
+
+  /// Noms appris automatiquement (apparus sur au moins 3 pages).
+  List<String> autoNames = [];
+
+  static const _keepRecent = 15;
+  static const _learnAfter = 3;
+
+  /// Devine la série à partir de l'adresse : on enlève la partie "chapitre".
+  /// ex. site.com/manga/kindergarten-wars/chapter-12 -> site.com/manga/kindergarten-wars
+  static String seriesKey(String url) {
+    final u = Uri.tryParse(url);
+    if (u == null || u.host.isEmpty) return '';
+    final stop = RegExp(
+        r'^(chapitre|chapter|chap|ch|episode|ep|viewer|read|vol|volume|tome)(\b|[-_ ]?\d)|^\d+$');
+    final segs = <String>[];
+    for (final raw in u.pathSegments) {
+      final l = raw.toLowerCase();
+      if (l.isEmpty) continue;
+      if (stop.hasMatch(l)) break;
+      segs.add(l);
+      if (segs.length >= 3) break;
+    }
+    if (segs.isNotEmpty) {
+      segs[segs.length - 1] = segs.last.replaceAll(
+          RegExp(r'[-_ ]?(chapitre|chapter|chap|ch|episode|ep)[-_ ]?\d.*$'), '');
+    }
+    final host = u.host.startsWith('www.') ? u.host.substring(4) : u.host;
+    return '$host/${segs.join('/')}';
+  }
+
+  /// Appelé à chaque changement de page dans le lecteur.
+  void setSeries(String url) {
+    final key = seriesKey(url);
+    if (key.isEmpty || key == _series) return;
+    _series = key;
+    _loading = _load(key);
+  }
+
+  Future<void> _load(String key) async {
+    _recent = [];
+    _seen = {};
+    autoNames = [];
+    try {
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString('series:$key');
+      if (raw == null || key != _series) return;
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      _recent = (j['r'] as List? ?? []).cast<String>();
+      _seen = (j['s'] as Map? ?? {}).map((k, v) => MapEntry(k as String, (v as num).toInt()));
+      autoNames = (j['n'] as List? ?? []).cast<String>();
+    } catch (_) {}
+  }
+
+  Future<void> _save() async {
+    if (_series.isEmpty) return;
+    try {
+      if (_seen.length > 300) {
+        final keep = _seen.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+        _seen = Map.fromEntries(keep.take(200));
+      }
+      final p = await SharedPreferences.getInstance();
+      await p.setString('series:$_series',
+          jsonEncode({'r': _recent, 's': _seen, 'n': autoNames}));
+    } catch (_) {}
+  }
+
+  /// Oublie tout ce qui a été retenu pour la série en cours.
+  Future<void> forgetSeries() async {
+    _recent = [];
+    _seen = {};
+    autoNames = [];
+    if (_series.isEmpty) return;
+    final p = await SharedPreferences.getInstance();
+    await p.remove('series:$_series');
+  }
+
+  /// Retire un nom appris par erreur.
+  Future<void> removeAutoName(String name) async {
+    autoNames.remove(name);
+    _seen.remove(name);
+    await _save();
+  }
+
+  static const _notNames = {
+    'ok', 'okay', 'hey', 'wow', 'hmm', 'stop', 'super', 'bravo', 'non', 'oui',
+    'bon', 'allez', 'hein', 'merci', 'sorry', 'yes', 'boss', 'chef',
+  };
+  static final _word = RegExp(r"[A-Za-zÀ-ÿ'’]+");
+  static final _capWord = RegExp(r'^[A-Z][a-zà-ÿ]+$');
+  static final _sentenceStart = RegExp(r'[.!?…:«"“\-—–]$');
+
+  /// Un mot écrit pareil en anglais et en français, avec une majuscule en
+  /// plein milieu de phrase, c'est presque toujours un nom propre.
+  void _learnNames(List<String> src, List<String> fr) {
+    final srcWords = <String>{};
+    for (final t in src) {
+      for (final m in _word.allMatches(t)) {
+        srcWords.add(m[0]!.toLowerCase());
+      }
+    }
+    final onPage = <String>{};
+    for (final t in fr) {
+      for (final m in _word.allMatches(t)) {
+        final w = m[0]!;
+        if (w.length < 3 || !_capWord.hasMatch(w)) continue;
+        final before = t.substring(0, m.start).trimRight();
+        if (before.isEmpty || _sentenceStart.hasMatch(before)) continue;
+        final low = w.toLowerCase();
+        if (_notNames.contains(low) || !srcWords.contains(low)) continue;
+        onPage.add(w);
+      }
+    }
+    for (final w in onPage) {
+      final n = (_seen[w] ?? 0) + 1;
+      _seen[w] = n;
+      if (n >= _learnAfter && !autoNames.contains(w) &&
+          !keepNames.any((k) => k.$2.toLowerCase() == w.toLowerCase())) {
+        autoNames.add(w);
+      }
+    }
+  }
+
+  /// Noms donnés par l'utilisateur + noms appris, les plus longs d'abord.
+  List<(String, String)> get _allNames {
+    final all = [...keepNames, ...autoNames.map((n) => (n, n))];
+    all.sort((x, y) => y.$1.length.compareTo(x.$1.length));
+    return all;
+  }
 
   static List<(String, String)> parseNames(String raw) {
     final out = <(String, String)>[];
@@ -84,6 +224,7 @@ class Translator {
 
   /// Traduit toutes les bulles d'une page, dans l'ordre de lecture.
   Future<PageTranslation> translatePage(List<String> texts) async {
+    await _loading;
     final out = List<String?>.filled(texts.length, null);
     final todo = <int>[];
     for (var i = 0; i < texts.length; i++) {
@@ -99,10 +240,12 @@ class Translator {
     if (todo.isNotEmpty && deeplKey.isNotEmpty) {
       try {
         final context = [..._recent, ...texts].join('\n');
-        final res = await _deepl(todo.map((i) => texts[i]).toList(), context);
+        final asked = todo.map((i) => texts[i]).toList();
+        final res = await _deepl(asked, context);
         for (var k = 0; k < todo.length; k++) {
           out[todo[k]] = res[k];
         }
+        _learnNames(asked, res);
         todo.clear();
       } catch (_) {
         // DeepL indisponible (pas de réseau, quota atteint...) : on passe au hors ligne.
@@ -127,7 +270,8 @@ class Translator {
       if (engine == 'DeepL') _cache['$source|${texts[i]}'] = out[i]!;
     }
     _recent.addAll(texts);
-    if (_recent.length > 12) _recent.removeRange(0, _recent.length - 12);
+    if (_recent.length > _keepRecent) _recent.removeRange(0, _recent.length - _keepRecent);
+    await _save();
     return PageTranslation(out.cast<String>(), engine);
   }
 
@@ -149,7 +293,7 @@ class Translator {
   /// Entoure les noms à garder d'une balise que DeepL ne traduit pas.
   String _protect(String text) {
     var s = _esc(text);
-    for (final (from, to) in keepNames) {
+    for (final (from, to) in _allNames) {
       final pat = _latinName.hasMatch(from)
           ? RegExp('(?<![A-Za-zÀ-ÿ])${RegExp.escape(_esc(from))}(?![A-Za-zÀ-ÿ])',
               caseSensitive: false)
@@ -162,7 +306,7 @@ class Translator {
   /// Hors ligne, on ne peut pas protéger les noms : on remet au moins
   /// la bonne majuscule ("rita" -> "Rita").
   String _restoreNamesOffline(String s) {
-    for (final (_, to) in keepNames) {
+    for (final (_, to) in _allNames) {
       if (!_latinName.hasMatch(to)) continue;
       s = s.replaceAllMapped(
           RegExp('(?<![A-Za-zÀ-ÿ])${RegExp.escape(to)}(?![A-Za-zÀ-ÿ])', caseSensitive: false),

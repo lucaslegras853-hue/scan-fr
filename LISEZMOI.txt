@@ -28,6 +28,10 @@ TRADUCTION
 - Noms à garder : dans les réglages, liste les noms des personnages
   (ex. "Rita, Doug") pour qu'ils ne soient jamais traduits.
 - Sur chaque planche, l'étiquette indique "DeepL" ou "hors ligne".
+- Mémoire de la série : l'appli garde la fin de ta lecture comme contexte
+  pour le chapitre suivant, et apprend toute seule les noms qui reviennent
+  (avec DeepL). Bouton "cerveau" en haut pendant la lecture : voir les noms
+  appris, en retirer un, ou tout oublier.
 
 ANTI-PUB
 - Pop-ups et nouveaux onglets bloqués.
