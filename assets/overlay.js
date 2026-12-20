@@ -177,15 +177,32 @@
     }
   };
 
+  function over(box) {
+    return box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1;
+  }
+
+  // Taille du texte : on réduit jusqu'à une taille encore lisible ; si le
+  // français ne tient toujours pas (souvent plus long que l'anglais), on
+  // agrandit la bulle autour de son centre au lieu de couper le texte.
   function fit(box) {
-    var fs = Math.max(7, Math.min(24, box.clientHeight * 0.42));
+    box.style.width = box.dataset.w; box.style.height = box.dataset.h;
+    box.style.marginLeft = ''; box.style.marginTop = ''; box.style.minHeight = '';
+    var fs = Math.max(9, Math.min(24, box.clientHeight * 0.42));
     box.style.fontSize = fs + 'px';
     var guard = 60;
-    while (guard-- > 0 && fs > 6 &&
-      (box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1)) {
+    while (guard-- > 0 && fs > 9 && over(box)) {
       fs -= 0.5;
       box.style.fontSize = fs + 'px';
     }
+    if (!over(box)) return;
+    var w0 = box.offsetWidth, h0 = box.offsetHeight;
+    var grow = Math.min(w0 * 0.4, 60);
+    box.style.width = (w0 + grow) + 'px';
+    box.style.marginLeft = (-grow / 2) + 'px';
+    box.style.height = 'auto';
+    box.style.minHeight = h0 + 'px';
+    var h1 = box.offsetHeight;
+    box.style.marginTop = (-(h1 - h0) / 2) + 'px';
   }
 
   function render(img, res) {
@@ -196,8 +213,8 @@
       d.className = 'sft-b';
       d.style.left = (b.x / res.w * 100) + '%';
       d.style.top = (b.y / res.h * 100) + '%';
-      d.style.width = (b.w / res.w * 100) + '%';
-      d.style.height = (b.h / res.h * 100) + '%';
+      d.dataset.w = d.style.width = (b.w / res.w * 100) + '%';
+      d.dataset.h = d.style.height = (b.h / res.h * 100) + '%';
       d.textContent = b.fr;
       // Toucher une bulle : voir l'anglais, retoucher : revenir au français
       d.addEventListener('click', function (e) {

@@ -54,7 +54,10 @@ class MangaOcr {
         final bottom = (top + tileH) > h ? h : top + tileH;
         final first = top == 0;
         final last = bottom >= h;
-        final png = await _crop(img, top, bottom - top);
+        // Les petites images sont agrandies avant la lecture : le texte gras ou
+        // serré des scans est bien mieux reconnu.
+        final double sc = w < 1100 ? 2.0 : 1.0;
+        final png = await _crop(img, top, bottom - top, sc);
         final f = File('${dir.path}/scanfr_${_n++}.png');
         await f.writeAsBytes(png, flush: true);
         try {
@@ -63,7 +66,8 @@ class MangaOcr {
           final keepFrom = first ? double.negativeInfinity : top + overlap / 2;
           final keepTo = last ? double.infinity : bottom - overlap / 2;
           for (final b in res.blocks) {
-            final r = b.boundingBox;
+            final r0 = b.boundingBox;
+            final r = ui.Rect.fromLTRB(r0.left / sc, r0.top / sc, r0.right / sc, r0.bottom / sc);
             final cy = top + r.center.dy;
             if (cy < keepFrom || cy >= keepTo) continue;
             final lines = b.lines.map((l) => l.text).toList();
@@ -99,18 +103,18 @@ class MangaOcr {
     }
   }
 
-  Future<Uint8List> _crop(ui.Image img, int top, int height) async {
+  Future<Uint8List> _crop(ui.Image img, int top, int height, double sc) async {
     final rec = ui.PictureRecorder();
     final canvas = ui.Canvas(rec);
     final wd = img.width.toDouble();
     canvas.drawImageRect(
       img,
       ui.Rect.fromLTWH(0, top.toDouble(), wd, height.toDouble()),
-      ui.Rect.fromLTWH(0, 0, wd, height.toDouble()),
-      ui.Paint(),
+      ui.Rect.fromLTWH(0, 0, wd * sc, height * sc),
+      ui.Paint()..filterQuality = ui.FilterQuality.high,
     );
     final pic = rec.endRecording();
-    final out = await pic.toImage(img.width, height);
+    final out = await pic.toImage((img.width * sc).round(), (height * sc).round());
     pic.dispose();
     final data = await out.toByteData(format: ui.ImageByteFormat.png);
     out.dispose();
@@ -211,6 +215,29 @@ class MangaOcr {
   static final _letter = RegExp(r'[A-Za-z]');
   static final _upper = RegExp(r'[A-Z]');
 
+  static final _token = RegExp(r"[A-Za-z0-9$|€£]+(?:['’][A-Za-z0-9$|]+)*");
+  static final _hasLetter = RegExp(r'[A-Za-z]');
+  static final _numberWord =
+      RegExp(r'^\d+(st|nd|rd|th|k|am|pm)?$', caseSensitive: false);
+
+  /// Erreurs de lecture classiques sur les lettres en majuscules des scans :
+  /// $ ou 5 lus à la place de S, 0 à la place de O, 1 ou | à la place de I.
+  /// On ne corrige qu'à l'intérieur des mots (les vrais nombres restent).
+  static String fixOcr(String s) {
+    s = s.replaceAll('š', 's').replaceAll('Š', 'S');
+    return s.replaceAllMapped(_token, (m) {
+      final t = m[0]!;
+      if (!_hasLetter.hasMatch(t) && t != r'$') return t;
+      if (_numberWord.hasMatch(t)) return t;
+      return t
+          .replaceAll(r'$', 'S')
+          .replaceAll('5', 'S')
+          .replaceAll('0', 'O')
+          .replaceAll('1', 'I')
+          .replaceAll('|', 'I');
+    });
+  }
+
   /// Recolle les lignes d'une bulle, enlève les déchets et remet en minuscules
   /// le texte écrit EN MAJUSCULES (la traduction marche bien mieux comme ça).
   static String? cleanText(List<String> lines) {
@@ -225,6 +252,7 @@ class MangaOcr {
       }
     }
     s = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    s = fixOcr(s);
     final letters = _letter.allMatches(s).length;
     if (letters < 2) return null;
     if (letters / s.replaceAll(' ', '').length < 0.5) return null;
